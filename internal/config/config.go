@@ -16,6 +16,7 @@ var defaultConfigJSON []byte
 type Config struct {
 	Hotkey        string      `json:"hotkey"`
 	Model         string      `json:"model"`
+	BaseURL       string      `json:"base_url,omitempty"`
 	ThrottleLimit int         `json:"throttle_limit,omitempty"`
 	Depth         *int        `json:"depth,omitempty"`
 	FzfSeparator  string      `json:"fzf_separator"`

@@ -26,6 +26,7 @@ var version = "dev"
 // Global flags shared across commands that need LLM access.
 var (
 	flagModel    string
+	flagBaseURL  string
 	flagThrottle int
 	flagDepth    int
 	flagVerbose  bool
@@ -83,7 +84,15 @@ func newRootCmd() *cobra.Command {
 		Long: `replete crawls the --help trees of your CLI tools, uses an LLM to build a
 structured local database of their commands, flags, and options, and wires that
 database into your shell to provide context-aware tab completion and searchable
-help — with no LLM calls at completion time.`,
+help — with no LLM calls at completion time.
+
+By default, parsing uses OpenRouter and OPENROUTER_API_KEY. For a trusted
+OpenAI-compatible server, set base_url and model in replete/config.json or
+pass --base-url and --model. Command flags take precedence. Set REPLETE_API_KEY
+for that server. Use a placeholder only for servers that require no key.
+
+Example for a local server:
+  REPLETE_API_KEY=local replete --base-url http://localhost:8000/v1 --model team/chat parse git`,
 		Version:           version,
 		SilenceUsage:      true,
 		SilenceErrors:     true,
@@ -93,7 +102,8 @@ help — with no LLM calls at completion time.`,
 	root.SetVersionTemplate("replete {{.Version}}\n")
 
 	pf := root.PersistentFlags()
-	pf.StringVar(&flagModel, "model", "", "LLM model to use (via OpenRouter); defaults to the config file value")
+	pf.StringVar(&flagModel, "model", "", "LLM model ID (defaults to the config file value)")
+	pf.StringVar(&flagBaseURL, "base-url", "", "OpenAI-compatible API root including the API prefix (config: base_url, key: REPLETE_API_KEY)")
 	pf.IntVar(&flagThrottle, "throttle-limit", 5, "max parallel LLM calls")
 	pf.IntVar(&flagDepth, "depth", 5, "max subcommand depth (-1 = unlimited, 0 = top level only)")
 	pf.BoolVar(&flagVerbose, "verbose", false, "emit extra detail to stderr")
@@ -106,6 +116,9 @@ help — with no LLM calls at completion time.`,
 		}
 		if !pf.Changed("model") {
 			flagModel = config.Model(cfg)
+		}
+		if !pf.Changed("base-url") {
+			flagBaseURL = cfg.BaseURL
 		}
 		if !pf.Changed("throttle-limit") {
 			flagThrottle = config.ThrottleLimit(cfg)
@@ -132,13 +145,18 @@ help — with no LLM calls at completion time.`,
 }
 
 func newProvider() (parser.LLMClient, error) {
-	apiKey := os.Getenv("OPENROUTER_API_KEY")
+	baseURL, keyEnv := "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"
+	if flagBaseURL != "" {
+		// A custom server should never receive the user's OpenRouter key.
+		baseURL, keyEnv = flagBaseURL, "REPLETE_API_KEY"
+	}
+	apiKey := os.Getenv(keyEnv)
 	if apiKey == "" {
-		return nil, fmt.Errorf("OPENROUTER_API_KEY not set; export it to use replete")
+		return nil, fmt.Errorf("%s not set; export it to use replete", keyEnv)
 	}
 	return openai.New(
 		anyllm.WithAPIKey(apiKey),
-		anyllm.WithBaseURL("https://openrouter.ai/api/v1"),
+		anyllm.WithBaseURL(baseURL),
 	)
 }
 
